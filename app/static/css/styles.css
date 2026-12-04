@@ -1,0 +1,749 @@
+/* ScheduleAI - Burnt Copper theme (see ../DESIGN_SYSTEM.md) */
+
+/* ---------- Design tokens ---------- */
+:root {
+  /* Official palette */
+  --color-espresso: #3B1F0E;
+  --color-dark-copper: #6A2E14;
+  --color-burnt-copper: #A14E22;
+  --color-copper-orange: #D2693C;
+  --color-soft-apricot: #E8A067;
+  --color-warm-ivory: #FCE9D8;
+
+  /* Brighter tint of Copper Orange, for lit edges and highlights */
+  --color-orange-bright: #F57C3E;
+
+  /* Dark neutrals for layering */
+  --color-night: #100B09;
+  --color-night-raised: #17100D;
+  --color-night-surface: #21150F;
+
+  --text-primary: var(--color-warm-ivory);
+  --text-secondary: rgba(252, 233, 216, 0.72);
+  --text-placeholder: rgba(232, 160, 103, 0.7);
+
+  --border-subtle: rgba(210, 105, 60, 0.3);
+  --border-strong: rgba(245, 124, 62, 0.55);
+  --highlight: inset 0 1px 0 rgba(252, 233, 216, 0.08);
+
+  --gradient-action: linear-gradient(135deg, #FF9A5C 0%, var(--color-orange-bright) 38%, var(--color-copper-orange) 100%);
+  --gradient-user: linear-gradient(135deg, var(--color-copper-orange) 0%, #BC5A2A 50%, var(--color-burnt-copper) 100%);
+  --gradient-glass: linear-gradient(160deg, rgba(59, 31, 14, 0.55) 0%, rgba(23, 16, 13, 0.72) 38%, rgba(16, 11, 9, 0.82) 100%);
+
+  --glow-soft: 0 6px 22px rgba(245, 124, 62, 0.45);
+  --glow-strong: 0 10px 32px rgba(245, 124, 62, 0.68);
+
+  --radius-shell: 28px;
+  --radius-bubble: 20px;
+  --radius-control: 14px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --speed: 240ms;
+
+  color-scheme: dark;
+}
+
+/* ---------- Base and ambient background ---------- */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--color-night);
+}
+
+body {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 115%, rgba(210, 105, 60, 0.4), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 50% -15%, rgba(59, 31, 14, 0.9), transparent 70%),
+    var(--color-night);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Soft light sources behind the glass. Radial gradients are already soft,
+   so no filter: blur() is needed (it is expensive to animate). */
+.ambient span {
+  position: absolute;
+  width: 620px;
+  height: 620px;
+  border-radius: 50%;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+
+.ambient span:nth-child(1) {
+  top: -190px;
+  left: calc(50% - 720px);
+  background: radial-gradient(circle, rgba(245, 124, 62, 0.55), transparent 66%);
+}
+
+.ambient span:nth-child(2) {
+  bottom: -240px;
+  right: calc(50% - 740px);
+  background: radial-gradient(circle, rgba(210, 105, 60, 0.6), transparent 66%);
+  animation-delay: -7s;
+}
+
+.ambient span:nth-child(3) {
+  top: 22%;
+  right: calc(50% - 780px);
+  width: 420px;
+  height: 420px;
+  background: radial-gradient(circle, rgba(232, 160, 103, 0.28), transparent 66%);
+  animation-delay: -12s;
+}
+
+/* ---------- Shell ---------- */
+.chat-container {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 980px;
+  height: 100%;
+  max-height: 940px;
+  overflow: hidden;
+  border-radius: var(--radius-shell);
+  border: 1px solid transparent;
+  background: var(--gradient-glass);
+  -webkit-backdrop-filter: blur(28px) saturate(130%);
+  backdrop-filter: blur(28px) saturate(130%);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 5px 0 -1px var(--color-dark-copper), /* raised slab edge */
+    0 8px 0 -3px var(--color-espresso),
+    0 18px 30px rgba(0, 0, 0, 0.65),
+    0 46px 90px -10px rgba(0, 0, 0, 0.85),
+    0 0 46px rgba(245, 124, 62, 0.3),
+    0 0 120px rgba(210, 105, 60, 0.22),
+    inset 0 1px 0 rgba(252, 233, 216, 0.2),
+    inset 0 -2px 0 rgba(210, 105, 60, 0.35),
+    inset 0 0 40px rgba(210, 105, 60, 0.07);
+  animation: shell-in 500ms var(--ease) both;
+}
+
+/* Shining border: a gradient ring with a glint that slowly circles it.
+   The mask cuts out the middle so only the edge is painted. */
+@property --shine-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.chat-container::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    conic-gradient(from var(--shine-angle), transparent 0deg, rgba(245, 124, 62, 0.9) 35deg, #FCE9D8 50deg, rgba(245, 124, 62, 0.9) 65deg, transparent 110deg, transparent 360deg),
+    linear-gradient(160deg, rgba(252, 233, 216, 0.75), rgba(245, 124, 62, 0.7) 18%, rgba(161, 78, 34, 0.25) 50%, rgba(210, 105, 60, 0.45) 78%, rgba(245, 124, 62, 0.95));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: border-shine 9s linear infinite;
+}
+
+/* ---------- Header ---------- */
+.app-header {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 16px 24px;
+  background: linear-gradient(180deg, rgba(210, 105, 60, 0.22), rgba(210, 105, 60, 0) 100%);
+  box-shadow: none;
+  position: relative;
+  z-index: 1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: var(--radius-control);
+  background: var(--gradient-action);
+  box-shadow: var(--glow-strong), inset 0 1px 0 rgba(252, 233, 216, 0.55), inset 0 -3px 6px rgba(106, 46, 20, 0.45);
+}
+
+.brand-mark svg {
+  width: 24px;
+  height: 24px;
+  fill: var(--color-warm-ivory);
+}
+
+h1 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+}
+
+h1 span {
+  background: linear-gradient(135deg, #FFA66B, var(--color-orange-bright));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(252, 233, 216, 0.3);
+  transition: background var(--speed), box-shadow var(--speed);
+}
+
+.status-dot.connected {
+  background: #7FD99A;
+  box-shadow: 0 0 9px rgba(127, 217, 154, 0.75);
+}
+
+/* ---------- Google Calendar sign-in (filled in by app.js) ---------- */
+#calendar-auth {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+#calendar-auth .auth-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(252, 233, 216, 0.05);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+#calendar-auth .auth-btn:hover {
+  border-color: var(--color-soft-apricot);
+  background: rgba(210, 105, 60, 0.18);
+}
+
+#calendar-auth .auth-btn.primary {
+  border-color: transparent;
+  background: var(--gradient-action);
+  color: var(--color-night);
+  box-shadow: var(--glow-soft), inset 0 1px 0 rgba(252, 233, 216, 0.6);
+}
+
+#calendar-auth .auth-btn.primary:hover {
+  box-shadow: var(--glow-strong);
+  transform: translateY(-1px);
+}
+
+#calendar-auth .auth-email {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+#calendar-auth .auth-warning {
+  color: var(--color-soft-apricot);
+}
+
+
+/* ---------- Conversation ---------- */
+#messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px 28px 20px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(161, 78, 34, 0.7) transparent;
+}
+
+/* Welcome state, shown until the first message arrives */
+#messages:empty::before {
+  content: 'What can I schedule for you?';
+  margin-top: auto;
+  text-align: center;
+  font-size: clamp(22px, 3.4vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.5px;
+  text-wrap: balance;
+}
+
+#messages:empty::after {
+  content: 'Create, move or cancel events, or ask when you are free.';
+  align-self: center;
+  max-width: 340px;
+  margin-bottom: auto;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+#messages p {
+  flex-shrink: 0;
+  max-width: min(78%, 640px);
+  padding: 12px 18px;
+  border-radius: var(--radius-bubble);
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: message-in 360ms var(--ease) both;
+}
+
+#messages .user-message {
+  align-self: flex-end;
+  border-bottom-right-radius: 6px;
+  border: 1px solid rgba(255, 154, 92, 0.65);
+  background: var(--gradient-user);
+  text-shadow: 0 1px 2px rgba(59, 31, 14, 0.55);
+  box-shadow: 0 10px 26px rgba(210, 105, 60, 0.42), inset 0 1px 0 rgba(252, 233, 216, 0.35);
+}
+
+#messages .agent-message {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(145deg, rgba(161, 78, 34, 0.4), rgba(59, 31, 14, 0.55));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(252, 233, 216, 0.14);
+}
+
+/* Consecutive messages from the same side sit closer together */
+#messages .agent-message + .agent-message,
+#messages .user-message + .user-message {
+  margin-top: -8px;
+}
+
+#messages.audio-enabled .agent-message {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgba(210, 105, 60, 0.18), var(--highlight);
+}
+
+.audio-icon {
+  display: inline-block;
+  margin-right: 10px;
+  vertical-align: -3px;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--color-soft-apricot);
+}
+
+.typing-indicator {
+  flex-shrink: 0;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-bubble);
+  border-bottom-left-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(106, 46, 20, 0.32);
+  opacity: 0;
+  transition: opacity var(--speed) var(--ease);
+}
+
+.typing-indicator.visible {
+  opacity: 1;
+}
+
+.typing-indicator span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-soft-apricot);
+  animation: bounce 1.3s infinite;
+}
+
+.typing-indicator span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-indicator span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* ---------- Composer ---------- */
+.composer {
+  position: relative;
+  flex-shrink: 0;
+  padding: 12px 20px 20px;
+  background: none;
+  box-shadow: none;
+}
+
+/* app.js shows this with display: flex while the microphone is on */
+#recording-container {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-soft-apricot);
+}
+
+.status-dot.recording {
+  background: var(--color-copper-orange);
+  animation: pulse-recording 1.6s infinite;
+}
+
+#messageForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px;
+  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  background: rgba(16, 11, 9, 0.62);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 22px rgba(245, 124, 62, 0.2), inset 0 1px 0 rgba(252, 233, 216, 0.14);
+  transition: border-color var(--speed), box-shadow var(--speed);
+}
+
+#messageForm:focus-within {
+  border-color: var(--color-orange-bright);
+  box-shadow: 0 0 0 3px rgba(245, 124, 62, 0.28), 0 12px 36px rgba(245, 124, 62, 0.35), inset 0 1px 0 rgba(252, 233, 216, 0.14);
+}
+
+#message {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 16px; /* below 16px iOS zooms the page on focus */
+  text-overflow: ellipsis;
+}
+
+#message::placeholder {
+  color: var(--text-placeholder);
+}
+
+/* ---------- Buttons ---------- */
+button,
+.auth-btn {
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    transform var(--speed) var(--ease),
+    box-shadow var(--speed),
+    background-color var(--speed),
+    border-color var(--speed),
+    filter var(--speed);
+}
+
+button {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-soft-apricot);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* app.js sets display on the voice buttons, so they must also work as inline-block */
+.composer button {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.composer button i {
+  display: block;
+  font-size: 20px;
+  line-height: 1;
+}
+
+#sendButton svg {
+  display: block;
+  width: 21px;
+  height: 21px;
+  margin: 0 auto;
+  fill: currentColor;
+}
+
+/* Reflection that sweeps across on hover */
+.composer button::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(252, 233, 216, 0.22), transparent);
+  transition: left 500ms var(--ease);
+}
+
+.composer button:hover:not(:disabled)::before {
+  left: 100%;
+}
+
+.composer button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.composer button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+#sendButton {
+  background: var(--gradient-action);
+  box-shadow: var(--glow-soft), inset 0 1px 0 rgba(252, 233, 216, 0.3);
+}
+
+#sendButton:hover:not(:disabled) {
+  box-shadow: var(--glow-strong), inset 0 1px 0 rgba(252, 233, 216, 0.3);
+}
+
+#sendButton:disabled {
+  background: rgba(106, 46, 20, 0.35);
+  box-shadow: none;
+  color: rgba(252, 233, 216, 0.4);
+}
+
+#startAudioButton {
+  border-color: var(--border-strong);
+  background: rgba(252, 233, 216, 0.05);
+  box-shadow: var(--highlight);
+}
+
+#startAudioButton:hover:not(:disabled) {
+  border-color: var(--color-soft-apricot);
+  background: rgba(210, 105, 60, 0.2);
+  box-shadow: var(--glow-soft), var(--highlight);
+}
+
+#stopAudioButton {
+  display: none;
+}
+
+.composer #stopAudioButton {
+  width: auto;
+  padding: 0 16px;
+  border-color: var(--color-copper-orange);
+  background: rgba(161, 78, 34, 0.4);
+  animation: voice-glow 1.8s ease-in-out infinite;
+}
+
+.stop-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.composer #stopAudioButton i {
+  font-size: 14px;
+}
+
+/* ---------- Animations ---------- */
+@keyframes shell-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes border-shine {
+  to { --shine-angle: 360deg; }
+}
+
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes drift {
+  to { transform: translate3d(36px, 28px, 0) scale(1.08); }
+}
+
+@keyframes bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.55; }
+  30% { transform: translateY(-6px); opacity: 1; }
+}
+
+@keyframes pulse-recording {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(210, 105, 60, 0.7); }
+  60% { box-shadow: 0 0 0 7px rgba(210, 105, 60, 0); }
+}
+
+@keyframes voice-glow {
+  0%, 100% { box-shadow: 0 0 8px rgba(210, 105, 60, 0.3); }
+  50% { box-shadow: 0 0 22px rgba(210, 105, 60, 0.65); }
+}
+
+/* ---------- Mobile: full-screen app layout ---------- */
+@media (max-width: 640px), (max-height: 500px) {
+  body {
+    padding: 0;
+  }
+
+  .chat-container {
+    max-width: none;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+  }
+
+  .chat-container::after {
+    display: none;
+  }
+
+  .app-header {
+    gap: 8px 12px;
+    padding: 10px 14px;
+    padding-top: calc(10px + env(safe-area-inset-top));
+    padding-left: calc(14px + env(safe-area-inset-left));
+    padding-right: calc(14px + env(safe-area-inset-right));
+  }
+
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+  }
+
+  h1 {
+    font-size: 18px;
+  }
+
+  #messages {
+    gap: 12px;
+    padding: 18px 14px 14px;
+    padding-left: calc(14px + env(safe-area-inset-left));
+    padding-right: calc(14px + env(safe-area-inset-right));
+  }
+
+  #messages p {
+    max-width: 88%;
+    padding: 11px 15px;
+  }
+
+  .composer {
+    padding: 10px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+  }
+
+  #messageForm {
+    gap: 6px;
+    padding: 5px;
+  }
+
+  #message {
+    padding: 0 8px;
+  }
+}
+
+/* Phones in portrait: the calendar controls get their own full-width row */
+@media (max-width: 640px) {
+  #calendar-auth {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  #calendar-auth .auth-btn.primary {
+    flex: 1;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  #calendar-auth .auth-email {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Icon-only stop button; the aria-label still names it */
+  .composer #stopAudioButton {
+    width: 48px;
+    padding: 0;
+  }
+
+  .stop-content {
+    justify-content: center;
+  }
+
+  .stop-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
