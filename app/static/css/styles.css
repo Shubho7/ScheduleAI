@@ -592,18 +592,10 @@ button:disabled {
 }
 
 .composer #stopAudioButton {
-  width: auto;
-  padding: 0 16px;
+  padding: 0;
   border-color: var(--color-copper-orange);
   background: rgba(161, 78, 34, 0.4);
   animation: voice-glow 1.8s ease-in-out infinite;
-}
-
-.stop-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
 }
 
 .composer #stopAudioButton i {
@@ -720,20 +712,6 @@ button:disabled {
   #calendar-auth .auth-email {
     flex: 1;
     min-width: 0;
-  }
-
-  /* Icon-only stop button; the aria-label still names it */
-  .composer #stopAudioButton {
-    width: 48px;
-    padding: 0;
-  }
-
-  .stop-content {
-    justify-content: center;
-  }
-
-  .stop-label {
-    display: none;
   }
 }
 

@@ -68,6 +68,8 @@ function connectWebsocket() {
     old.close();
   }
   stopHeartbeat();
+  // A reply still pending on the old socket will never arrive: drop its dots
+  removeTypingIndicator();
 
   // Connect websocket
   let wsUrl = ws_url + "?is_audio=" + is_audio;
@@ -325,7 +327,8 @@ function addSubmitHandler() {
       messageInput.value = "";
       
       latestUserMessageElement = p;
-      showTypingIndicator();
+      // No dots in voice mode: they made the chat jump while the agent spoke
+      if (!is_audio) showTypingIndicator();
 
       // Send the message to the server
       sendMessage({
@@ -505,8 +508,7 @@ function showTypingIndicator() {
 }
 
 function removeTypingIndicator() {
-  if (typingIndicator && typingIndicator.parentNode) {
-    typingIndicator.parentNode.removeChild(typingIndicator);
-    typingIndicator = null;
-  }
+  // Remove every copy, so none can be left stranded between messages
+  messagesDiv.querySelectorAll(".typing-indicator").forEach((el) => el.remove());
+  typingIndicator = null;
 }

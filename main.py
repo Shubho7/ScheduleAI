@@ -275,6 +275,18 @@ async def text_chat_messaging(websocket: WebSocket, session_id: str, state: dict
 app = FastAPI()
 app.include_router(auth_router)
 
+@app.middleware("http")
+async def revalidate_page_files(request, call_next):
+    """Make browsers check for a newer page, script and stylesheet on each load.
+
+    Without this they may keep running an old copy after an update. Unchanged
+    files are still answered with a small "not modified" reply.
+    """
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 STATIC_DIR = Path("app/static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
