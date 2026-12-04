@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import secrets
+import threading
 from collections.abc import Mapping
 from typing import Optional
 
@@ -24,6 +25,8 @@ import requests
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from google.auth.exceptions import RefreshError
+from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
@@ -139,6 +142,54 @@ def read_resume_token(token: Optional[str], refresh_token: Optional[str]) -> Opt
     return None
 
 
+# --- access tokens ---------------------------------------------------------
+
+# refresh token -> credentials holding a still-valid access token (about 1 hour),
+# so we don't ask Google for a new one before every calendar request.
+_credentials_cache: dict[str, Credentials] = {}
+_credentials_lock = threading.Lock()
+
+
+def get_credentials(refresh_token: str) -> Optional[Credentials]:
+    """Working credentials for this user, or None if Google rejects the login.
+
+    Raises other errors (e.g. no network) so they aren't mistaken for a logout.
+    """
+    client_id, client_secret = client_credentials()
+    if not (refresh_token and client_id and client_secret):
+        return None
+    with _credentials_lock:
+        cached = _credentials_cache.get(refresh_token)
+    if cached and cached.valid:
+        return cached
+
+    creds = Credentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri=TOKEN_URI,
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=SCOPES,
+    )
+    try:
+        creds.refresh(GoogleRequest())
+    except RefreshError as e:
+        if getattr(e, "retryable", False):
+            raise
+        # Revoked, or expired (tokens last ~7 days while the OAuth app is in Testing)
+        print(f"[AUTH] refresh failed: {e}")
+        forget_credentials(refresh_token)
+        return None
+    with _credentials_lock:
+        _credentials_cache[refresh_token] = creds
+    return creds
+
+
+def forget_credentials(refresh_token: str) -> None:
+    with _credentials_lock:
+        _credentials_cache.pop(refresh_token, None)
+
+
 # --- OAuth helpers ---------------------------------------------------------
 
 
@@ -246,14 +297,26 @@ def callback(
 def status(request: Request):
     """Used by the frontend to show Connect / Connected."""
     data = read_connection(request.cookies)
-    return JSONResponse(
+    expired = False
+    if data and is_configured():
+        # A readable cookie is not enough: Google may have expired or revoked it
+        try:
+            expired = get_credentials(data["rt"]) is None
+        except Exception as e:
+            print(f"[AUTH] could not verify login: {type(e).__name__}")
+    connected = bool(data) and not expired
+    response = JSONResponse(
         {
             "configured": is_configured(),
-            "connected": bool(data),
-            "email": data.get("email") if data else None,
+            "connected": connected,
+            "expired": expired,
+            "email": data.get("email") if connected else None,
         },
         headers={"Cache-Control": "no-store"},
     )
+    if expired:
+        response.delete_cookie(AUTH_COOKIE)
+    return response
 
 
 @router.post("/auth/disconnect")
@@ -261,6 +324,7 @@ def disconnect(request: Request):
     """Forget the user's Google login and revoke it at Google."""
     refresh_token = get_refresh_token(request.cookies)
     if refresh_token:
+        forget_credentials(refresh_token)
         try:
             requests.post(REVOKE_URI, params={"token": refresh_token}, timeout=5)
         except requests.RequestException as e:

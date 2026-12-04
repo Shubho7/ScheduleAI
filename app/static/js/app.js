@@ -107,15 +107,6 @@ function connectWebsocket() {
 
     console.log("[AGENT TO CLIENT] ", message_from_server);
 
-    if (
-      !message_from_server.turn_complete &&
-      (message_from_server.mime_type === "text/plain" ||
-        message_from_server.mime_type === "audio/pcm") &&
-      !typingIndicator
-    ) {
-      insertTypingIndicatorAfter(latestUserMessageElement);
-    }
-
     // Check if the turn is complete
     if (
       message_from_server.turn_complete &&
@@ -123,6 +114,7 @@ function connectWebsocket() {
     ) {
       currentMessageId = null;
       removeTypingIndicator();
+      refreshCalendarAuth();
       return;
     }
 
@@ -285,6 +277,22 @@ function renderCalendarAuth(status, notice) {
   }
 }
 
+// The login can expire while the page is open: show the Connect button again then
+let calendarConnected = false;
+
+async function refreshCalendarAuth() {
+  if (!calendarConnected) return;
+  try {
+    const response = await fetch("/auth/status", { cache: "no-store" });
+    const status = await response.json();
+    if (status.connected) return;
+    calendarConnected = false;
+    renderCalendarAuth(status, "Calendar sign-in expired.");
+  } catch (e) {
+    console.error("Could not check calendar status", e);
+  }
+}
+
 async function initCalendarAuth() {
   // The server sends users back to "/?auth=..." after the Google sign-in
   const params = new URLSearchParams(window.location.search);
@@ -296,7 +304,10 @@ async function initCalendarAuth() {
 
   try {
     const response = await fetch("/auth/status", { cache: "no-store" });
-    renderCalendarAuth(await response.json(), notice);
+    const status = await response.json();
+    calendarConnected = status.connected;
+    if (status.expired) notice = "Calendar sign-in expired.";
+    renderCalendarAuth(status, notice);
   } catch (e) {
     console.error("Could not load calendar status", e);
   }

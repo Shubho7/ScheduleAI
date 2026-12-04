@@ -1,11 +1,14 @@
 import asyncio
 import functools
 import re
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from google.adk.agents import Agent
+from google.adk.planners import BuiltInPlanner
 from google.adk.tools.function_tool import FunctionTool
-from app.chat_notices import post as post_chat_notice
+from google.genai import types
+from app.google_auth import REFRESH_TOKEN_KEY
 from app.guest_aliases import reveal_emails
 from .tools import (
     create_event,
@@ -20,7 +23,7 @@ DEFAULT_TIMEZONE = "Asia/Kolkata"
 
 # Current Gemini Live models only return audio, so text chat and voice use
 # different models. Both share the same instructions and calendar tools.
-TEXT_MODEL = "gemini-3.1-flash-lite"
+TEXT_MODEL = "gemini-3.6-flash"
 LIVE_MODEL = "gemini-2.5-flash-native-audio-latest"
 
 # NOTE: ADK substitutes {name} placeholders in instructions, so this text and the
@@ -84,8 +87,8 @@ INSTRUCTION = """
         - Results include date, start/end times, duration, and formatted duration
 
     ## VOICE CONVERSATIONS (when you are speaking aloud) -
-    1. NEVER say, read out or spell an email address, a web link/URL or an event ID aloud. Refer to them in general terms instead, such as "the email address you typed" or "the Meet link, which is in the chat".
-    2. When a Google Meet link has been created, do not read it. Just say that the Meet link has been shared in the chat.
+    1. NEVER say, read out or spell an email address, a web link/URL or an event ID aloud. Refer to them in general terms instead, such as "the email address you typed" or "the Meet link".
+    2. When a Google Meet link has been created, do not read it and do not say it is in the chat. Just say that the Meet link is included in the calendar invite.
     3. Keep spoken replies short and natural, and say dates and times in plain words.
     4. The user may also type in the chat box while talking. Treat typed text as their exact words.
     5. Email addresses the user types reach you as placeholders such as GUEST_1. Use the placeholder exactly as it appears as the value of `attendees`. Never say a placeholder aloud; call the person "your guest" or use the name the user gave you.
@@ -196,6 +199,22 @@ def run_in_thread(func):
     return wrapper
 
 
+# Models (voice ones especially) sometimes request the same event twice. Remember
+# recent creations so a repeat does not make a second event and second invite.
+DUPLICATE_WINDOW_SECONDS = 300
+_recent_events: dict[tuple, tuple[float, dict]] = {}
+_create_locks: dict[str, asyncio.Lock] = {}
+
+
+def _event_key(owner, args) -> tuple:
+    """Identifies "the same event". With guests, a reworded title still matches."""
+    guests = tuple(
+        sorted(e.strip().lower() for e in (args.get("attendees") or "").split(",") if e.strip())
+    )
+    title = "" if guests else (args.get("summary") or "").strip().lower()
+    return (owner, args.get("start_time"), args.get("end_time"), guests, title)
+
+
 class ThreadedFunctionTool(FunctionTool):
     """A FunctionTool whose (blocking) function runs in a worker thread."""
 
@@ -210,6 +229,37 @@ class ThreadedFunctionTool(FunctionTool):
         declaration.description = self._original_doc
         return declaration
 
+    async def _run_once(self, args, tool_context):
+        """Run the tool, without repeating an event creation that just succeeded."""
+        owner = tool_context.state.get(REFRESH_TOKEN_KEY)
+        run = super().run_async
+
+        if self.name in ("edit_event", "delete_event"):
+            result = await run(args=args, tool_context=tool_context)
+            # The calendar changed, so creating the same event again may be wanted
+            for key in [k for k in _recent_events if k[0] == owner]:
+                del _recent_events[key]
+            return result
+        if self.name != "create_event" or not owner:
+            return await run(args=args, tool_context=tool_context)
+
+        async with _create_locks.setdefault(owner, asyncio.Lock()):
+            now = time.monotonic()
+            for key, (made_at, _) in list(_recent_events.items()):
+                if now - made_at > DUPLICATE_WINDOW_SECONDS:
+                    del _recent_events[key]
+            key = _event_key(owner, args)
+            if key in _recent_events:
+                print("[TOOL] duplicate create_event ignored")
+                return {
+                    **_recent_events[key][1],
+                    "message": "This event was already created a moment ago. Nothing new was created or sent.",
+                }
+            result = await run(args=args, tool_context=tool_context)
+            if isinstance(result, dict) and result.get("status") == "success":
+                _recent_events[key] = (now, result)
+            return result
+
     async def run_async(self, *, args, tool_context):
         voice = tool_context.state.get("voice")
 
@@ -223,27 +273,24 @@ class ThreadedFunctionTool(FunctionTool):
                 ),
             }
 
-        result = await super().run_async(args=args, tool_context=tool_context)
+        result = await self._run_once(args, tool_context)
 
         # Voice mode: the model must not be able to read links/emails aloud.
-        # Post the Meet link to the chat window instead and hide it from the model.
+        # The Meet link stays on the calendar event and in the emailed invite.
         if voice and isinstance(result, dict):
-            meet_link = result.get("meet_link")
-            if meet_link:
-                await post_chat_notice(
-                    tool_context.state.get("chat_id"), f"Google Meet link: {meet_link}"
-                )
+            has_meet_link = bool(result.get("meet_link"))
             result = scrub_for_voice(result)
-            if meet_link:
+            if has_meet_link:
                 result["note"] = (
-                    "The Meet link was posted in the chat window. Do not read it aloud."
+                    "A Meet link was added to the calendar event. Do not read it aloud."
                 )
         return result
 
 
-def build_agent(model: str) -> Agent:
+def build_agent(model: str, **options) -> Agent:
     """Create the event manager agent on the given Gemini model."""
     return Agent(
+        **options,
         name="event_manager",
         model=model,
         description="An AI agent to help with event scheduling and calendar operations.",
@@ -261,6 +308,10 @@ def build_agent(model: str) -> Agent:
     )
 
 
-text_agent = build_agent(TEXT_MODEL)
+# Thinking is switched off for text chat: it added many seconds to simple replies
+text_agent = build_agent(
+    TEXT_MODEL,
+    planner=BuiltInPlanner(thinking_config=types.ThinkingConfig(thinking_budget=0)),
+)
 live_agent = build_agent(LIVE_MODEL)
 root_agent = text_agent

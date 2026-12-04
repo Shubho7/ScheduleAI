@@ -1,10 +1,7 @@
 import re
 from datetime import datetime
-from google.auth.exceptions import RefreshError
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
-from app.google_auth import REFRESH_TOKEN_KEY, SCOPES, TOKEN_URI, client_credentials
+from app.google_auth import REFRESH_TOKEN_KEY, get_credentials
 
 # Returned by every tool when the visitor hasn't connected (or must reconnect).
 NOT_CONNECTED_MESSAGE = (
@@ -42,24 +39,8 @@ def get_calendar_service(tool_context):
         A Google Calendar service object, or None if the user has not connected
         their calendar or their access was revoked/expired.
     """
-    refresh_token = tool_context.state.get(REFRESH_TOKEN_KEY)
-    client_id, client_secret = client_credentials()
-    if not (refresh_token and client_id and client_secret):
-        return None
-
-    creds = Credentials(
-        token=None,
-        refresh_token=refresh_token,
-        token_uri=TOKEN_URI,
-        client_id=client_id,
-        client_secret=client_secret,
-        scopes=SCOPES,
-    )
-    try:
-        creds.refresh(Request())
-    except RefreshError as e:
-        # Revoked, or expired (tokens last ~7 days while the OAuth app is in Testing)
-        print(f"[AUTH] refresh failed: {e}")
+    creds = get_credentials(tool_context.state.get(REFRESH_TOKEN_KEY))
+    if not creds:
         return None
 
     return build("calendar", "v3", credentials=creds, cache_discovery=False)

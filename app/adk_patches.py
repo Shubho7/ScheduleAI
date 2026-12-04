@@ -31,15 +31,25 @@ def _patch_tracing() -> None:
     base_llm_flow.trace_call_llm = safe_trace_call_llm
 
 
-def _patch_live_context_compression() -> None:
+def _patch_live_connect() -> None:
     """Turn on context-window compression for Live sessions.
 
     Without it a long voice conversation eventually exceeds the model's context
     limit and the Live API closes the connection. A sliding window lets the
-    session keep going by dropping the oldest turns first."""
+    session keep going by dropping the oldest turns first.
+
+    Also shortens the pause after which the model treats the user as finished."""
     original_connect = Gemini.connect
 
     def connect_with_compression(self, llm_request):
+        llm_request.live_connect_config.realtime_input_config = (
+            types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                    silence_duration_ms=600,
+                )
+            )
+        )
         llm_request.live_connect_config.context_window_compression = (
             types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow())
         )
@@ -140,6 +150,6 @@ def apply() -> None:
     if _applied:
         return
     _patch_tracing()
-    _patch_live_context_compression()
+    _patch_live_connect()
     _patch_live_receive()
     _applied = True
