@@ -310,7 +310,6 @@ h1 span {
   flex-direction: column;
   gap: 14px;
   padding: 28px 28px 20px;
-  scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: rgba(161, 78, 34, 0.7) transparent;
 }

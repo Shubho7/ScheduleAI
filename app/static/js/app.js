@@ -196,9 +196,6 @@ function connectWebsocket() {
 
       messagesDiv.scrollTop = messagesDiv.scrollHeight;
       
-      if (role === "user") {
-        insertTypingIndicatorAfter(latestUserMessageElement);
-      }
     }
   };
 
@@ -328,9 +325,8 @@ function addSubmitHandler() {
       messageInput.value = "";
       
       latestUserMessageElement = p;
-      
-      insertTypingIndicatorAfter(latestUserMessageElement);
-      
+      showTypingIndicator();
+
       // Send the message to the server
       sendMessage({
         mime_type: "text/plain",
@@ -496,24 +492,16 @@ function arrayBufferToBase64(buffer) {
   return window.btoa(binary);
 }
 
-function insertTypingIndicatorAfter(element) {
+// "Agent is thinking" dots. They always sit at the bottom of the chat, so they
+// never get inserted between messages that are already on screen.
+function showTypingIndicator() {
   removeTypingIndicator();
   typingIndicator = document.createElement("div");
   typingIndicator.id = "typing-indicator";
   typingIndicator.className = "typing-indicator visible";
   typingIndicator.innerHTML = '<span></span><span></span><span></span>';
-  
-  // If element is provided and exists in the DOM, insert after it
-  if (element && element.parentNode) {
-    element.parentNode.insertBefore(typingIndicator, element.nextSibling);
-  } else {
-    // Fallback: append to messagesDiv if no valid element is provided
-    messagesDiv.appendChild(typingIndicator);
-  }
-  
-  if (messagesDiv.scrollHeight - messagesDiv.scrollTop <= messagesDiv.clientHeight + 100) {
-    messagesDiv.scrollTop = messagesDiv.scrollHeight;
-  }
+  messagesDiv.appendChild(typingIndicator);
+  messagesDiv.scrollTop = messagesDiv.scrollHeight;
 }
 
 function removeTypingIndicator() {

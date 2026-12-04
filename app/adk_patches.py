@@ -5,6 +5,7 @@ upgraded, re-check whether they are still needed.
 """
 
 import logging
+import re
 from typing import AsyncGenerator
 
 from google.adk.flows.llm_flows import base_llm_flow
@@ -14,6 +15,15 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 logger = logging.getLogger(__name__)
+
+# The native-audio model sometimes writes control codes such as "<ctrl46>" into its
+# text. They are not words, so they are removed before the text is used anywhere
+# (the chat, the spoken-reply check, or the saved history the model reads back).
+_CONTROL_TOKEN = re.compile(r"<ctrl\d+>")
+
+
+def strip_control_tokens(text: str) -> str:
+    return _CONTROL_TOKEN.sub("", text or "")
 
 
 def _patch_tracing() -> None:
@@ -82,6 +92,8 @@ def _patch_live_receive() -> None:
                     )
                     first = content.parts[0]
                     if first.text:
+                        first.text = strip_control_tokens(first.text)
+                    if first.text:
                         if not first.thought:  # <-- the change
                             text += first.text
                         llm_response.partial = True
@@ -106,14 +118,17 @@ def _patch_live_receive() -> None:
                 ):
                     # Transcription is always a partial event; the merged full text
                     # is yielded on turn_complete, interruption or a tool call.
-                    chunk = message.server_content.output_transcription.text
-                    text += chunk
-                    yield LlmResponse(
-                        content=types.Content(
-                            role="model", parts=[types.Part.from_text(text=chunk)]
-                        ),
-                        partial=True,
+                    chunk = strip_control_tokens(
+                        message.server_content.output_transcription.text
                     )
+                    if chunk:
+                        text += chunk
+                        yield LlmResponse(
+                            content=types.Content(
+                                role="model", parts=[types.Part.from_text(text=chunk)]
+                            ),
+                            partial=True,
+                        )
 
                 if message.server_content.turn_complete:
                     if text:
